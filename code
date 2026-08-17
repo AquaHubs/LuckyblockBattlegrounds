@@ -1,0 +1,1310 @@
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local TweenService = game:GetService("TweenService")
+local UserInputService = game:GetService("UserInputService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local LocalPlayer = Players.LocalPlayer
+
+local repo = "https://raw.githubusercontent.com/MrDani307/ObsidianUi/main/"
+local Library = loadstring(game:HttpGet(repo .. "Library.lua"))()
+local ThemeManager = loadstring(game:HttpGet(repo .. "addons/ThemeManager.lua"))()
+local SaveManager = loadstring(game:HttpGet(repo .. "addons/SaveManager.lua"))()
+
+local Options = Library.Options
+local Toggles = Library.Toggles
+
+local Window = Library:CreateWindow({
+	Title = "Aqua hub",
+	Footer = "Obsidian UI Edition",
+	Icon = 95816097006870,
+	NotifySide = "Right",
+	ShowCustomCursor = true,
+})
+
+local Tabs = {
+	Main = Window:AddTab("Main", "user"),
+	Blocks = Window:AddTab("Blocks", "box"),
+	Misc = Window:AddTab("Misc", "more-horizontal"),
+	["UI Settings"] = Window:AddTab("UI Settings", "settings"),
+}
+
+local LeftGroupBox = Tabs.Main:AddLeftGroupbox("Auto Givers", "boxes")
+local RightGroupBox = Tabs.Main:AddRightGroupbox("Desync & Speed", "zap")
+local BlocksGroup = Tabs.Blocks:AddLeftGroupbox("Block Spawner", "package")
+local MiscCombatGroup = Tabs.Misc:AddLeftGroupbox("Combat", "swords")
+
+local char, root, hum, cam
+local lastRealCF = CFrame.new()
+
+local killAuraRadiusPart = nil
+
+local hitboxEnabled = false
+local hitboxSize = 20
+local hitboxTransparency = 0.7
+local hitboxColor = Color3.fromRGB(255, 255, 255)
+local hitboxRainbow = false
+
+local function fromHsv()
+	local quotient = tick() % 5 / 5
+	return Color3.fromHSV(quotient, 1, 1)
+end
+
+local function spinGradient(gradient, duration)
+	task.spawn(function()
+		while gradient and gradient.Parent do
+			local startTick = os.clock()
+			while os.clock() - startTick < duration and gradient.Parent do
+				local alpha = (os.clock() - startTick) / duration
+				gradient.Rotation = alpha * 360
+				RunService.Heartbeat:Wait()
+			end
+		end
+	end)
+end
+
+local function destroyKillAuraRadius()
+	if killAuraRadiusPart then
+		killAuraRadiusPart:Destroy()
+		killAuraRadiusPart = nil
+	end
+end
+
+local function createKillAuraRadius()
+	if not root or not char then return end
+	destroyKillAuraRadius()
+
+	local radiusVal = tonumber(Options.KillAuraRadiusInput and Options.KillAuraRadiusInput.Value) or 10
+	local radiusSize = radiusVal * 2
+
+	local PURPLE_DEEP   = Color3.fromRGB(70, 20, 120)
+	local PURPLE_BRIGHT = Color3.fromRGB(170, 60, 255)
+	local PURPLE_LIGHT  = Color3.fromRGB(225, 180, 255)
+
+	killAuraRadiusPart = Instance.new("Part")
+	killAuraRadiusPart.Name = "PurpleAuraRadiusPart"
+	killAuraRadiusPart.Size = Vector3.new(radiusSize, 0.05, radiusSize)
+	killAuraRadiusPart.Transparency = 1
+	killAuraRadiusPart.CanCollide = false
+	killAuraRadiusPart.CanQuery = false
+	killAuraRadiusPart.CanTouch = false
+	killAuraRadiusPart.Anchored = false
+	killAuraRadiusPart.Massless = true
+	killAuraRadiusPart.CFrame = root.CFrame * CFrame.new(0, -2.8, 0)
+
+	local weld = Instance.new("WeldConstraint")
+	weld.Part0 = root
+	weld.Part1 = killAuraRadiusPart
+	weld.Parent = killAuraRadiusPart
+
+	local surfaceGui = Instance.new("SurfaceGui")
+	surfaceGui.Name = "PurpleCircleGui"
+	surfaceGui.Face = Enum.NormalId.Top
+	surfaceGui.SizingMode = Enum.SurfaceGuiSizingMode.PixelsPerStud
+	surfaceGui.PixelsPerStud = 50
+	surfaceGui.AlwaysOnTop = false
+	surfaceGui.LightInfluence = 0
+	surfaceGui.Parent = killAuraRadiusPart
+
+	local frame = Instance.new("Frame")
+	frame.Name = "CircleFrame"
+	frame.Size = UDim2.fromScale(1, 1)
+	frame.BackgroundTransparency = 1
+	frame.Parent = surfaceGui
+
+	local corner = Instance.new("UICorner")
+	corner.CornerRadius = UDim.new(1, 0)
+	corner.Parent = frame
+
+	local stroke = Instance.new("UIStroke")
+	stroke.Thickness = 6
+	stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+	stroke.Color = Color3.fromRGB(255, 255, 255)
+	stroke.Transparency = 0.1
+	stroke.Parent = frame
+
+	local gradient = Instance.new("UIGradient")
+	gradient.Color = ColorSequence.new({
+		ColorSequenceKeypoint.new(0.00, PURPLE_BRIGHT),
+		ColorSequenceKeypoint.new(0.35, PURPLE_LIGHT),
+		ColorSequenceKeypoint.new(0.70, PURPLE_DEEP),
+		ColorSequenceKeypoint.new(1.00, PURPLE_BRIGHT),
+	})
+	gradient.Parent = stroke
+
+	spinGradient(gradient, 2.5)
+	killAuraRadiusPart.Parent = char
+end
+
+local function refreshVars(newChar)
+	if not newChar then return end
+	destroyKillAuraRadius()
+	char = newChar
+	root = char:WaitForChild("HumanoidRootPart")
+	hum = char:WaitForChild("Humanoid")
+	cam = workspace.CurrentCamera
+	if Toggles.KillAuraToggle and Toggles.KillAuraToggle.Value then
+		createKillAuraRadius()
+	end
+end
+
+if LocalPlayer.Character then refreshVars(LocalPlayer.Character) end
+LocalPlayer.CharacterAdded:Connect(refreshVars)
+
+local ROTATION_SPEED = 2.5
+local WATER_DEEP = Color3.fromRGB(30, 110, 180)
+local WATER_AQUA = Color3.fromRGB(80, 230, 255)
+local WATER_FOAM = Color3.fromRGB(225, 250, 255)
+
+local function createRadiusCircle(character)
+	if not character or not character:FindFirstChild("HumanoidRootPart") then return end
+	local hrp = character.HumanoidRootPart
+	local radiusVal = tonumber(Options.RadiusInput.Value) or 6
+
+	local oldPart = hrp:FindFirstChild("AquaRadiusPart")
+	if oldPart then oldPart:Destroy() end
+
+	local part = Instance.new("Part")
+	part.Name = "AquaRadiusPart"
+	part.Size = Vector3.new(radiusVal * 2, 0.05, radiusVal * 2)
+	part.Transparency = 1
+	part.CanCollide = false
+	part.CanQuery = false
+	part.CanTouch = false
+	part.Anchored = false
+	part.Massless = true
+	part.CFrame = hrp.CFrame * CFrame.new(0, -2.8, 0)
+	part.Parent = hrp
+
+	local weld = Instance.new("WeldConstraint")
+	weld.Part0 = hrp
+	weld.Part1 = part
+	weld.Parent = part
+
+	local surfaceGui = Instance.new("SurfaceGui")
+	surfaceGui.Name = "AquaCircleGui"
+	surfaceGui.Face = Enum.NormalId.Top
+	surfaceGui.SizingMode = Enum.SurfaceGuiSizingMode.PixelsPerStud
+	surfaceGui.PixelsPerStud = 50
+	surfaceGui.AlwaysOnTop = false
+	surfaceGui.LightInfluence = 0
+	surfaceGui.Parent = part
+
+	local frame = Instance.new("Frame")
+	frame.Name = "CircleFrame"
+	frame.Size = UDim2.fromScale(1, 1)
+	frame.BackgroundTransparency = 1
+	frame.Parent = surfaceGui
+
+	local corner = Instance.new("UICorner")
+	corner.CornerRadius = UDim.new(1, 0)
+	corner.Parent = frame
+
+	local stroke = Instance.new("UIStroke")
+	stroke.Thickness = 6
+	stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+	stroke.Color = Color3.fromRGB(255, 255, 255)
+	stroke.Transparency = 0.1
+	stroke.Parent = frame
+
+	local gradient = Instance.new("UIGradient")
+	gradient.Color = ColorSequence.new({
+		ColorSequenceKeypoint.new(0.00, WATER_AQUA),
+		ColorSequenceKeypoint.new(0.35, WATER_FOAM),
+		ColorSequenceKeypoint.new(0.70, WATER_DEEP),
+		ColorSequenceKeypoint.new(1.00, WATER_AQUA),
+	})
+	gradient.Parent = stroke
+
+	spinGradient(gradient, ROTATION_SPEED)
+end
+
+local active = false
+local touchThread = nil
+local auraActive = false
+local auraThread = nil
+
+local function getMySpawnFolder()
+	local mySpawn = nil
+	local closestDistance = math.huge
+	
+	local character = LocalPlayer.Character
+	local hrp = character and character:FindFirstChild("HumanoidRootPart")
+
+	for _, obj in ipairs(workspace:GetChildren()) do
+		if obj.Name:find("^Spawn%d+") and obj:FindFirstChild("Givers") then
+			local ownerValue = obj:FindFirstChild("Owner") or obj:FindFirstChild("Player") or obj:FindFirstChild("UserId")
+			
+			if ownerValue then
+				if ownerValue.Value == LocalPlayer or ownerValue.Value == LocalPlayer.Name or ownerValue.Value == LocalPlayer.UserId then
+					return obj.Givers
+				end
+			elseif hrp then
+				local primary = obj.PrimaryPart or obj:FindFirstChildWhichIsA("BasePart", true)
+				if primary then
+					local dist = (hrp.Position - primary.Position).Magnitude
+					if dist < closestDistance then
+						closestDistance = dist
+						mySpawn = obj.Givers
+					end
+				end
+			end
+		end
+	end
+	
+	return mySpawn
+end
+
+local function getGiversFolders()
+	local folders = {}
+	
+	if workspace:FindFirstChild("CenterBlocks") and workspace.CenterBlocks:FindFirstChild("Givers") then
+		table.insert(folders, workspace.CenterBlocks.Givers)
+	end
+	
+	local mySpawnGivers = getMySpawnFolder()
+	if mySpawnGivers then
+		table.insert(folders, mySpawnGivers)
+	end
+	
+	return folders
+end
+
+local function isPurchasableOrLocked(part)
+	if not part:IsA("BasePart") then return true end
+	
+	if part.CanCollide then return true end
+	if not part.CanTouch then return true end
+	
+	local parent = part.Parent
+	local ancestors = {part, parent, parent and parent.Parent}
+	
+	for _, inst in ipairs(ancestors) do
+		if inst then
+			local name = inst.Name:lower()
+			if name:find("gamepass") or name:find("devproduct") or name:find("prompt") or name:find("locked") or name:find("buy") or name:find("donate") or name:find("robux") or name:find("cost") then
+				return true
+			end
+			
+			if inst:FindFirstChildWhichIsA("ProximityPrompt", true) then
+				return true
+			end
+			
+			for _, child in ipairs(inst:GetChildren()) do
+				if child:IsA("NumberValue") or child:IsA("IntValue") or child:IsA("StringValue") then
+					local vName = child.Name:lower()
+					if vName:find("price") or vName:find("cost") or vName:find("gamepass") or vName:find("product") then
+						return true
+					end
+				end
+			end
+		end
+	end
+	
+	local gui = part:FindFirstChildWhichIsA("BillboardGui", true) or (parent and parent:FindFirstChildWhichIsA("BillboardGui", true))
+	if gui then
+		for _, textLabel in ipairs(gui:GetDescendants()) do
+			if textLabel:IsA("TextLabel") then
+				local txt = textLabel.Text:lower()
+				if txt:find("r%$") or txt:find("robux") or txt:find("buy") or txt:find("pass") or txt:find("lock") then
+					return true
+				end
+			end
+		end
+	end
+	
+	return false
+end
+
+local function processAuraTouch(hrp, targetPart)
+	if firetouchinterest then
+		firetouchinterest(hrp, targetPart, 0)
+		task.wait()
+		firetouchinterest(hrp, targetPart, 1)
+	end
+end
+
+local function fireGivers()
+	local character = LocalPlayer.Character
+	if not character then return end
+	
+	local hrp = character:FindFirstChild("HumanoidRootPart")
+	if not hrp then return end
+
+	local giversList = getGiversFolders()
+	
+	for _, folder in ipairs(giversList) do
+		for _, obj in ipairs(folder:GetChildren()) do
+			local touchInterest = obj:FindFirstChildWhichIsA("TouchTransmitter", true)
+			local part = touchInterest and touchInterest.Parent or (obj:IsA("BasePart") and obj or nil)
+			
+			if part and part:IsA("BasePart") then
+				if not isPurchasableOrLocked(part) then
+					processAuraTouch(hrp, part)
+				end
+			end
+		end
+	end
+end
+
+LeftGroupBox:AddToggle("AutoGiversToggle", {
+	Text = "Auto Givers (ON/OFF)",
+	Tooltip = "Enable/disable auto givers",
+	Default = false,
+})
+
+LeftGroupBox:AddToggle("AuraToggle", { Text = "Give Aura", Default = false })
+LeftGroupBox:AddInput("RadiusInput", { Default = "6", Numeric = true, Text = "Aura Radius", Placeholder = "6" })
+
+Toggles.AutoGiversToggle:OnChanged(function()
+	active = Toggles.AutoGiversToggle.Value
+	if active then
+		touchThread = task.spawn(function()
+			while active do
+				fireGivers()
+				task.wait(0.03)
+			end
+		end)
+	else
+		if touchThread then
+			task.cancel(touchThread)
+			touchThread = nil
+		end
+	end
+end)
+
+Toggles.AuraToggle:OnChanged(function()
+	auraActive = Toggles.AuraToggle.Value
+	if auraActive then
+		createRadiusCircle(LocalPlayer.Character)
+		auraThread = task.spawn(function()
+			while auraActive do
+				local hrp = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
+				if hrp then
+					local radius = tonumber(Options.RadiusInput.Value) or 6
+					for _, folder in ipairs(getGiversFolders()) do
+						for _, obj in ipairs(folder:GetChildren()) do
+							local touchTransmitter = obj:FindFirstChildWhichIsA("TouchTransmitter", true)
+							local targetPart = nil
+
+							if touchTransmitter and touchTransmitter.Parent and touchTransmitter.Parent:IsA("BasePart") then
+								targetPart = touchTransmitter.Parent
+							elseif obj:IsA("BasePart") then
+								targetPart = obj
+							else
+								targetPart = obj:FindFirstChildWhichIsA("BasePart", true)
+							end
+
+							if targetPart and not isPurchasableOrLocked(targetPart) then
+								local dist = (targetPart.Position - hrp.Position).Magnitude
+								if dist <= radius and not targetPart.CanCollide then
+									processAuraTouch(hrp, targetPart)
+								end
+							end
+						end
+					end
+				end
+				task.wait(0.03)
+			end
+		end)
+	else
+		if auraThread then task.cancel(auraThread) auraThread = nil end
+		local hrp = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
+		if hrp and hrp:FindFirstChild("AquaRadiusPart") then hrp.AquaRadiusPart:Destroy() end
+	end
+end)
+
+Options.RadiusInput:OnChanged(function()
+	if auraActive and LocalPlayer.Character then
+		createRadiusCircle(LocalPlayer.Character)
+	end
+end)
+
+MiscCombatGroup:AddToggle("KillAuraToggle", { Text = "Kill Aura (All Swords)", Default = false })
+MiscCombatGroup:AddToggle("AutoSwingToggle", { Text = "Auto Swing", Default = true })
+MiscCombatGroup:AddInput("KillAuraRadiusInput", { Default = "10", Numeric = true, Text = "Kill Aura Radius", Placeholder = "10" })
+
+MiscCombatGroup:AddDivider()
+
+MiscCombatGroup:AddToggle("HitboxExpanderToggle", {
+	Text = "Hitbox Expander",
+	Default = false,
+	Tooltip = "Increases other players' hitboxes",
+}):AddColorPicker("HitboxColorPicker", {
+	Default = Color3.fromRGB(255, 255, 255),
+	Title = "Hitbox Color",
+	Callback = function(Value)
+		hitboxColor = Value
+	end,
+})
+
+MiscCombatGroup:AddToggle("RainbowHitboxToggle", {
+	Text = "Rainbow Hitbox",
+	Default = false,
+	Tooltip = "Enables hitbox color cycling",
+})
+
+MiscCombatGroup:AddSlider("HitboxSizeSlider", {
+	Text = "Hitbox Size",
+	Default = 20,
+	Min = 2,
+	Max = 50,
+	Rounding = 0,
+	Compact = false,
+})
+
+MiscCombatGroup:AddSlider("HitboxTransparencySlider", {
+	Text = "Hitbox Transparency",
+	Default = 0.7,
+	Min = 0,
+	Max = 1,
+	Rounding = 1,
+	Compact = false,
+})
+
+Toggles.HitboxExpanderToggle:OnChanged(function()
+	hitboxEnabled = Toggles.HitboxExpanderToggle.Value
+end)
+
+Toggles.RainbowHitboxToggle:OnChanged(function()
+	hitboxRainbow = Toggles.RainbowHitboxToggle.Value
+end)
+
+Options.HitboxSizeSlider:OnChanged(function()
+	hitboxSize = Options.HitboxSizeSlider.Value
+end)
+
+Options.HitboxTransparencySlider:OnChanged(function()
+	hitboxTransparency = Options.HitboxTransparencySlider.Value
+end)
+
+Toggles.KillAuraToggle:OnChanged(function()
+	if Toggles.KillAuraToggle.Value then
+		createKillAuraRadius()
+	else
+		destroyKillAuraRadius()
+	end
+end)
+
+Options.KillAuraRadiusInput:OnChanged(function()
+	if Toggles.KillAuraToggle.Value and killAuraRadiusPart and killAuraRadiusPart.Parent then
+		local radiusVal = tonumber(Options.KillAuraRadiusInput.Value) or 10
+		killAuraRadiusPart.Size = Vector3.new(radiusVal * 2, 0.05, radiusVal * 2)
+	end
+end)
+
+RunService.RenderStepped:Connect(function()
+	if hitboxEnabled then
+		for _, player in ipairs(Players:GetPlayers()) do
+			if player ~= LocalPlayer and player.Character then
+				local hrpTarget = player.Character:FindFirstChild("HumanoidRootPart")
+				if hrpTarget then
+					hrpTarget.Size = Vector3.new(hitboxSize, hitboxSize, hitboxSize)
+					hrpTarget.Transparency = hitboxTransparency
+					
+					if hitboxRainbow then
+						hrpTarget.BrickColor = BrickColor.new(fromHsv())
+					else
+						hrpTarget.BrickColor = BrickColor.new(hitboxColor)
+					end
+
+					hrpTarget.Material = Enum.Material.Neon
+					hrpTarget.CanCollide = false
+				end
+			end
+		end
+	else
+		for _, player in ipairs(Players:GetPlayers()) do
+			if player ~= LocalPlayer and player.Character then
+				local hrpTarget = player.Character:FindFirstChild("HumanoidRootPart")
+				if hrpTarget then
+					hrpTarget.Size = Vector3.new(2, 2, 1)
+					hrpTarget.Transparency = 1
+					hrpTarget.BrickColor = BrickColor.new("Medium stone grey")
+					hrpTarget.Material = Enum.Material.Plastic
+					hrpTarget.CanCollide = true
+				end
+			end
+		end
+	end
+
+	if not root or not char then return end
+
+	if Toggles.KillAuraToggle and Toggles.KillAuraToggle.Value then
+		if not killAuraRadiusPart or not killAuraRadiusPart.Parent then
+			createKillAuraRadius()
+		else
+			local radiusVal = tonumber(Options.KillAuraRadiusInput and Options.KillAuraRadiusInput.Value) or 10
+			local currentSize = radiusVal * 2
+			if killAuraRadiusPart.Size.X ~= currentSize then
+				killAuraRadiusPart.Size = Vector3.new(currentSize, 0.05, currentSize)
+			end
+		end
+
+		local tool = char:FindFirstChildOfClass("Tool")
+		if tool and (tool:FindFirstChild("Handle") or tool:FindFirstChildWhichIsA("BasePart")) then
+			local h = tool:FindFirstChild("Handle") or tool:FindFirstChildWhichIsA("BasePart")
+			local radiusVal = tonumber(Options.KillAuraRadiusInput and Options.KillAuraRadiusInput.Value) or 10
+			for _, p in pairs(Players:GetPlayers()) do
+				if p ~= LocalPlayer and p.Character then
+					local t = p.Character:FindFirstChild("HumanoidRootPart")
+					if t and (root.Position - t.Position).Magnitude <= radiusVal then
+						if Toggles.AutoSwingToggle and Toggles.AutoSwingToggle.Value then
+							tool:Activate()
+						end
+						for _, pt in pairs(p.Character:GetChildren()) do 
+							if pt:IsA("BasePart") then 
+								firetouchinterest(h, pt, 0)
+								firetouchinterest(h, pt, 1) 
+							end 
+						end
+					end
+				end
+			end
+		end
+	else
+		destroyKillAuraRadius()
+	end
+end)
+
+local function spawnSingleBlock(remoteName)
+	local amount = tonumber(Options.BlockAmountInput.Value) or 1
+	local remote = ReplicatedStorage:FindFirstChild(remoteName)
+	if remote then
+		for _ = 1, amount do
+			remote:FireServer()
+		end
+	end
+end
+
+local function spawnAllBlocks()
+	local amount = tonumber(Options.BlockAmountInput.Value) or 1
+	for _ = 1, amount do
+		local galaxy = ReplicatedStorage:FindFirstChild("SpawnGalaxyBlock")
+		local rainbow = ReplicatedStorage:FindFirstChild("SpawnRainbowBlock")
+		local diamond = ReplicatedStorage:FindFirstChild("SpawnDiamondBlock")
+		local super = ReplicatedStorage:FindFirstChild("SpawnSuperBlock")
+		local lucky = ReplicatedStorage:FindFirstChild("SpawnLuckyBlock")
+
+		if galaxy then galaxy:FireServer() end
+		if rainbow then rainbow:FireServer() end
+		if diamond then diamond:FireServer() end
+		if super then super:FireServer() end
+		if lucky then lucky:FireServer() end
+	end
+end
+
+BlocksGroup:AddInput("BlockAmountInput", {
+	Default = "1",
+	Numeric = true,
+	Finished = false,
+	Text = "Amount Per Click",
+	Tooltip = "Number of calls per click",
+	Placeholder = "1",
+})
+
+BlocksGroup:AddButton("Spawn All Blocks", function()
+	spawnAllBlocks()
+end)
+
+BlocksGroup:AddDivider()
+
+BlocksGroup:AddButton("Spawn Galaxy Block", function()
+	spawnSingleBlock("SpawnGalaxyBlock")
+end)
+
+BlocksGroup:AddButton("Spawn Rainbow Block", function()
+	spawnSingleBlock("SpawnRainbowBlock")
+end)
+
+BlocksGroup:AddButton("Spawn Diamond Block", function()
+	spawnSingleBlock("SpawnDiamondBlock")
+end)
+
+BlocksGroup:AddButton("Spawn Super Block", function()
+	spawnSingleBlock("SpawnSuperBlock")
+end)
+
+BlocksGroup:AddButton("Spawn Lucky Block", function()
+	spawnSingleBlock("SpawnLuckyBlock")
+end)
+
+BlocksGroup:AddDivider()
+
+local activeFloatingGuis = {}
+
+local function createFloatingBlockButton(id, titleText, yRatio, deepColor, brightColor, textColor, onClickCallback)
+	if activeFloatingGuis[id] then return end
+
+	local playerGui = LocalPlayer:WaitForChild("PlayerGui")
+	local BUTTON_SIZE = 70
+
+	local gui = Instance.new("ScreenGui")
+	gui.Name = id .. "Gui"
+	gui.ResetOnSpawn = false
+	gui.Parent = playerGui
+
+	local btn = Instance.new("TextButton")
+	btn.Name = id .. "Button"
+	btn.Size = UDim2.fromOffset(BUTTON_SIZE, BUTTON_SIZE)
+	btn.Position = UDim2.new(0.85, -BUTTON_SIZE/2, yRatio, -BUTTON_SIZE/2)
+	btn.BackgroundColor3 = deepColor
+	btn.BackgroundTransparency = 0.4
+	btn.Text = titleText
+	btn.TextColor3 = textColor
+	btn.TextSize = 11
+	btn.Font = Enum.Font.GothamBold
+	btn.AutoButtonColor = false
+	btn.ClipsDescendants = true
+	btn.Parent = gui
+
+	local roundCorner = Instance.new("UICorner")
+	roundCorner.CornerRadius = UDim.new(1, 0)
+	roundCorner.Parent = btn
+
+	local roundStroke = Instance.new("UIStroke")
+	roundStroke.Thickness = 2.5
+	roundStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+	roundStroke.Color = Color3.fromRGB(255, 255, 255)
+	roundStroke.Transparency = 0.1
+	roundStroke.Parent = btn
+
+	local rectStrokeGradient = Instance.new("UIGradient")
+	rectStrokeGradient.Color = ColorSequence.new({
+		ColorSequenceKeypoint.new(0.00, brightColor),
+		ColorSequenceKeypoint.new(0.35, textColor),
+		ColorSequenceKeypoint.new(0.70, deepColor),
+		ColorSequenceKeypoint.new(1.00, brightColor),
+	})
+	rectStrokeGradient.Parent = roundStroke
+
+	task.spawn(function()
+		while rectStrokeGradient and rectStrokeGradient.Parent do
+			local startTick = os.clock()
+			while os.clock() - startTick < 2.5 and rectStrokeGradient and rectStrokeGradient.Parent do
+				local alpha = (os.clock() - startTick) / 2.5
+				rectStrokeGradient.Rotation = alpha * 360
+				RunService.Heartbeat:Wait()
+			end
+		end
+	end)
+
+	local bgGradient = Instance.new("UIGradient")
+	bgGradient.Color = ColorSequence.new({
+		ColorSequenceKeypoint.new(0.00, deepColor),
+		ColorSequenceKeypoint.new(1.00, brightColor),
+	})
+	bgGradient.Rotation = 45
+	bgGradient.Parent = btn
+
+	local function createWaterSplash(clickPosition)
+		local buttonPos = btn.AbsolutePosition
+		local currentSize = btn.AbsoluteSize.X
+		local buttonRadius = currentSize / 2
+
+		local relativeX = clickPosition.X - buttonPos.X
+		local relativeY = clickPosition.Y - buttonPos.Y
+
+		local distFromCenter = (Vector2.new(relativeX, relativeY) - Vector2.new(buttonRadius, buttonRadius)).Magnitude
+		local maxAllowedRadius = math.max(buttonRadius - distFromCenter, 10)
+		local targetSize = maxAllowedRadius * 2
+
+		local splash = Instance.new("Frame")
+		splash.Name = "WaterSplash"
+		splash.AnchorPoint = Vector2.new(0.5, 0.5)
+		splash.Position = UDim2.fromOffset(relativeX, relativeY)
+		splash.Size = UDim2.fromOffset(0, 0)
+		splash.BackgroundColor3 = textColor
+		splash.BackgroundTransparency = 0.45
+		splash.BorderSizePixel = 0
+		splash.Parent = btn
+
+		local splashCorner = Instance.new("UICorner")
+		splashCorner.CornerRadius = UDim.new(1, 0)
+		splashCorner.Parent = splash
+
+		local splashStroke = Instance.new("UIStroke")
+		splashStroke.Thickness = 1.5
+		splashStroke.Color = textColor
+		splashStroke.Transparency = 0.2
+		splashStroke.Parent = splash
+
+		local tweenInfo = TweenInfo.new(0.65, Enum.EasingStyle.Sine, Enum.EasingDirection.Out)
+
+		local tween = TweenService:Create(splash, tweenInfo, {
+			Size = UDim2.fromOffset(targetSize, targetSize),
+			BackgroundTransparency = 1
+		})
+
+		TweenService:Create(splashStroke, tweenInfo, {
+			Transparency = 1
+		}):Play()
+
+		tween:Play()
+		tween.Completed:Connect(function()
+			splash:Destroy()
+		end)
+	end
+
+	local activeInput = nil
+	local startInputPos = nil
+	local startButtonPos = nil
+	local isDragging = false
+	local dragConnection = nil
+	local endConnection = nil
+
+	UserInputService.InputBegan:Connect(function(input)
+		if (input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch) and not activeInput then
+			if not btn or not btn.Parent then return end
+			
+			local btnPos = btn.AbsolutePosition
+			local btnSize = btn.AbsoluteSize
+			
+			local centerPos = Vector2.new(btnPos.X + btnSize.X / 2, btnPos.Y + btnSize.Y / 2)
+			local radius = btnSize.X / 2
+			local inputPos = Vector2.new(input.Position.X, input.Position.Y)
+			
+			if (inputPos - centerPos).Magnitude > radius then
+				return
+			end
+
+			activeInput = input
+			startInputPos = input.Position
+			startButtonPos = btn.Position
+			isDragging = false
+
+			TweenService:Create(btn, TweenInfo.new(0.3, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+				Size = UDim2.fromOffset(BUTTON_SIZE + 6, BUTTON_SIZE + 6),
+				BackgroundTransparency = 0.2
+			}):Play()
+
+			dragConnection = UserInputService.InputChanged:Connect(function(changedInput)
+				if changedInput == activeInput then
+					local delta = changedInput.Position - startInputPos
+					if delta.Magnitude > 5 then
+						isDragging = true
+						btn.Position = UDim2.new(
+							startButtonPos.X.Scale, startButtonPos.X.Offset + delta.X,
+							startButtonPos.Y.Scale, startButtonPos.Y.Offset + delta.Y
+						)
+					end
+				end
+			end)
+
+			endConnection = UserInputService.InputEnded:Connect(function(endedInput)
+				if endedInput == activeInput then
+					TweenService:Create(btn, TweenInfo.new(0.3, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+						Size = UDim2.fromOffset(BUTTON_SIZE, BUTTON_SIZE),
+						BackgroundTransparency = 0.4
+					}):Play()
+
+					if not isDragging then
+						createWaterSplash(endedInput.Position)
+						onClickCallback()
+					end
+
+					if dragConnection then dragConnection:Disconnect() end
+					if endConnection then endConnection:Disconnect() end
+
+					activeInput = nil
+					isDragging = false
+				end
+			end)
+		end
+	end)
+
+	activeFloatingGuis[id] = gui
+end
+
+local function removeFloatingBlockButton(id)
+	if activeFloatingGuis[id] then
+		activeFloatingGuis[id]:Destroy()
+		activeFloatingGuis[id] = nil
+	end
+end
+
+BlocksGroup:AddToggle("ShowBlockButtonToggle", {
+	Text = "Show All Blocks Button",
+	Tooltip = "Shows a floating button to spawn all blocks",
+	Default = false,
+})
+
+Toggles.ShowBlockButtonToggle:OnChanged(function()
+	if Toggles.ShowBlockButtonToggle.Value then
+		createFloatingBlockButton(
+			"AllBlocks", "ALL BLOCKS", 0.20,
+			Color3.fromRGB(40, 20, 80), Color3.fromRGB(140, 60, 255), Color3.fromRGB(200, 245, 255),
+			function() spawnAllBlocks() end
+		)
+	else
+		removeFloatingBlockButton("AllBlocks")
+	end
+end)
+
+BlocksGroup:AddToggle("ShowGalaxyButtonToggle", {
+	Text = "Show Galaxy Button",
+	Tooltip = "Button to spawn Galaxy Block",
+	Default = false,
+})
+
+Toggles.ShowGalaxyButtonToggle:OnChanged(function()
+	if Toggles.ShowGalaxyButtonToggle.Value then
+		createFloatingBlockButton(
+			"GalaxyBlock", "GALAXY", 0.32,
+			Color3.fromRGB(25, 10, 60), Color3.fromRGB(100, 30, 220), Color3.fromRGB(220, 180, 255),
+			function() spawnSingleBlock("SpawnGalaxyBlock") end
+		)
+	else
+		removeFloatingBlockButton("GalaxyBlock")
+	end
+end)
+
+BlocksGroup:AddToggle("ShowRainbowButtonToggle", {
+	Text = "Show Rainbow Button",
+	Tooltip = "Button to spawn Rainbow Block",
+	Default = false,
+})
+
+Toggles.ShowRainbowButtonToggle:OnChanged(function()
+	if Toggles.ShowRainbowButtonToggle.Value then
+		createFloatingBlockButton(
+			"RainbowBlock", "RAINBOW", 0.44,
+			Color3.fromRGB(80, 20, 60), Color3.fromRGB(255, 80, 150), Color3.fromRGB(255, 210, 230),
+			function() spawnSingleBlock("SpawnRainbowBlock") end
+		)
+	else
+		removeFloatingBlockButton("RainbowBlock")
+	end
+end)
+
+BlocksGroup:AddToggle("ShowDiamondButtonToggle", {
+	Text = "Show Diamond Button",
+	Tooltip = "Button to spawn Diamond Block",
+	Default = false,
+})
+
+Toggles.ShowDiamondButtonToggle:OnChanged(function()
+	if Toggles.ShowDiamondButtonToggle.Value then
+		createFloatingBlockButton(
+			"DiamondBlock", "DIAMOND", 0.56,
+			Color3.fromRGB(10, 50, 80), Color3.fromRGB(0, 170, 255), Color3.fromRGB(200, 240, 255),
+			function() spawnSingleBlock("SpawnDiamondBlock") end
+		)
+	else
+		removeFloatingBlockButton("DiamondBlock")
+	end
+end)
+
+BlocksGroup:AddToggle("ShowSuperButtonToggle", {
+	Text = "Show Super Button",
+	Tooltip = "Button to spawn Super Block",
+	Default = false,
+})
+
+Toggles.ShowSuperButtonToggle:OnChanged(function()
+	if Toggles.ShowSuperButtonToggle.Value then
+		createFloatingBlockButton(
+			"SuperBlock", "SUPER", 0.68,
+			Color3.fromRGB(80, 60, 10), Color3.fromRGB(255, 180, 0), Color3.fromRGB(255, 245, 200),
+			function() spawnSingleBlock("SpawnSuperBlock") end
+		)
+	else
+		removeFloatingBlockButton("SuperBlock")
+	end
+end)
+
+BlocksGroup:AddToggle("ShowLuckyButtonToggle", {
+	Text = "Show Lucky Button",
+	Tooltip = "Button to spawn Lucky Block",
+	Default = false,
+})
+
+Toggles.ShowLuckyButtonToggle:OnChanged(function()
+	if Toggles.ShowLuckyButtonToggle.Value then
+		createFloatingBlockButton(
+			"LuckyBlock", "LUCKY", 0.80,
+			Color3.fromRGB(10, 70, 30), Color3.fromRGB(30, 200, 80), Color3.fromRGB(210, 255, 220),
+			function() spawnSingleBlock("SpawnLuckyBlock") end
+		)
+	else
+		removeFloatingBlockButton("LuckyBlock")
+	end
+end)
+
+getgenv().DesyncOn = false
+getgenv().fakePos = nil
+local ghostPart = nil
+
+local function setCameraPassThrough(enable)
+	if enable then
+		LocalPlayer.DevCameraOcclusionMode = Enum.DevCameraOcclusionMode.Invisicam
+	else
+		LocalPlayer.DevCameraOcclusionMode = Enum.DevCameraOcclusionMode.Zoom
+	end
+end
+
+local function resetDesyncState()
+	getgenv().fakePos = nil
+	setCameraPassThrough(false)
+	if root then root.CFrame = lastRealCF end
+	if hum and cam then
+		local savedCamType = cam.CameraType
+		local currentCamCF = cam.CFrame
+		
+		cam.CameraType = Enum.CameraType.Scriptable
+		cam.CFrame = currentCamCF
+		
+		if root then
+			root.AssemblyLinearVelocity = Vector3.new(0, 0, 0)
+			root.AssemblyAngularVelocity = Vector3.new(0, 0, 0)
+		end
+		
+		task.defer(function()
+			cam.CameraSubject = hum
+			cam.CameraType = savedCamType
+			cam.CFrame = currentCamCF
+		end)
+	end
+end
+
+RightGroupBox:AddToggle("DesyncToggle", {
+	Text = "Desync",
+	Tooltip = "Enables fake character position",
+	Default = false,
+})
+
+Toggles.DesyncToggle:OnChanged(function()
+	getgenv().DesyncOn = Toggles.DesyncToggle.Value
+	if getgenv().DesyncOn then
+		if root then getgenv().fakePos = root.CFrame end
+		setCameraPassThrough(true)
+	else
+		resetDesyncState()
+	end
+end)
+
+RightGroupBox:AddToggle("SpeedToggle", {
+	Text = "Speed Changer",
+	Tooltip = "Sets the specified speed every 0.03s",
+	Default = false,
+})
+
+RightGroupBox:AddInput("SpeedInput", {
+	Default = "16",
+	Numeric = true,
+	Finished = false,
+	Text = "Speed Value",
+	Tooltip = "Enter desired speed",
+	Placeholder = "16",
+})
+
+local speedThread = nil
+Toggles.SpeedToggle:OnChanged(function()
+	local speedActive = Toggles.SpeedToggle.Value
+	if speedActive then
+		speedThread = task.spawn(function()
+			while Toggles.SpeedToggle.Value do
+				local val = tonumber(Options.SpeedInput.Value) or 16
+				if hum then
+					hum.WalkSpeed = val
+				end
+				task.wait(0.03)
+			end
+		end)
+	else
+		if speedThread then
+			task.cancel(speedThread)
+			speedThread = nil
+		end
+		if hum then
+			hum.WalkSpeed = 16
+		end
+	end
+end)
+
+local desyncGui = nil
+local roundButton = nil
+
+local function createDesyncButton()
+	if desyncGui then return end
+	
+	local playerGui = LocalPlayer:WaitForChild("PlayerGui")
+	local BUTTON_SIZE = 70
+
+	local RED_DEEP   = Color3.fromRGB(150, 20, 40)
+	local RED_BRIGHT = Color3.fromRGB(255, 60, 80)
+	local RED_FOAM   = Color3.fromRGB(255, 230, 235)
+
+	desyncGui = Instance.new("ScreenGui")
+	desyncGui.Name = "DesyncButtonGui"
+	desyncGui.ResetOnSpawn = false
+	desyncGui.Parent = playerGui
+
+	roundButton = Instance.new("TextButton")
+	roundButton.Name = "DesyncButton"
+	roundButton.Size = UDim2.fromOffset(BUTTON_SIZE, BUTTON_SIZE)
+	roundButton.Position = UDim2.new(0.85, -BUTTON_SIZE/2, 0.5, -BUTTON_SIZE/2)
+	roundButton.BackgroundColor3 = RED_DEEP
+	roundButton.BackgroundTransparency = 0.4
+	roundButton.Text = "DESYNC"
+	roundButton.TextColor3 = RED_FOAM
+	roundButton.TextSize = 13
+	roundButton.Font = Enum.Font.GothamBold
+	roundButton.AutoButtonColor = false
+	roundButton.ClipsDescendants = true
+	roundButton.Parent = desyncGui
+
+	local roundCorner = Instance.new("UICorner")
+	roundCorner.CornerRadius = UDim.new(1, 0)
+	roundCorner.Parent = roundButton
+
+	local roundStroke = Instance.new("UIStroke")
+	roundStroke.Thickness = 2.5
+	roundStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+	roundStroke.Color = Color3.fromRGB(255, 255, 255)
+	roundStroke.Transparency = 0.1
+	roundStroke.Parent = roundButton
+
+	local rectStrokeGradient = Instance.new("UIGradient")
+	rectStrokeGradient.Color = ColorSequence.new({
+		ColorSequenceKeypoint.new(0.00, RED_BRIGHT),
+		ColorSequenceKeypoint.new(0.35, RED_FOAM),
+		ColorSequenceKeypoint.new(0.70, RED_DEEP),
+		ColorSequenceKeypoint.new(1.00, RED_BRIGHT),
+	})
+	rectStrokeGradient.Parent = roundStroke
+
+	task.spawn(function()
+		while rectStrokeGradient and rectStrokeGradient.Parent do
+			local startTick = os.clock()
+			while os.clock() - startTick < 2.5 and rectStrokeGradient and rectStrokeGradient.Parent do
+				local alpha = (os.clock() - startTick) / 2.5
+				rectStrokeGradient.Rotation = alpha * 360
+				RunService.Heartbeat:Wait()
+			end
+		end
+	end)
+
+	local bgGradient = Instance.new("UIGradient")
+	bgGradient.Color = ColorSequence.new({
+		ColorSequenceKeypoint.new(0.00, Color3.fromRGB(90, 10, 25)),
+		ColorSequenceKeypoint.new(1.00, Color3.fromRGB(200, 35, 60)),
+	})
+	bgGradient.Rotation = 45
+	bgGradient.Parent = roundButton
+
+	local function createWaterSplash(clickPosition)
+		local buttonPos = roundButton.AbsolutePosition
+		local currentSize = roundButton.AbsoluteSize.X
+		local buttonRadius = currentSize / 2
+
+		local relativeX = clickPosition.X - buttonPos.X
+		local relativeY = clickPosition.Y - buttonPos.Y
+
+		local distFromCenter = (Vector2.new(relativeX, relativeY) - Vector2.new(buttonRadius, buttonRadius)).Magnitude
+		local maxAllowedRadius = math.max(buttonRadius - distFromCenter, 10)
+		local targetSize = maxAllowedRadius * 2
+
+		local splash = Instance.new("Frame")
+		splash.Name = "WaterSplash"
+		splash.AnchorPoint = Vector2.new(0.5, 0.5)
+		splash.Position = UDim2.fromOffset(relativeX, relativeY)
+		splash.Size = UDim2.fromOffset(0, 0)
+		splash.BackgroundColor3 = RED_FOAM
+		splash.BackgroundTransparency = 0.45
+		splash.BorderSizePixel = 0
+		splash.Parent = roundButton
+
+		local splashCorner = Instance.new("UICorner")
+		splashCorner.CornerRadius = UDim.new(1, 0)
+		splashCorner.Parent = splash
+
+		local splashStroke = Instance.new("UIStroke")
+		splashStroke.Thickness = 1.5
+		splashStroke.Color = RED_FOAM
+		splashStroke.Transparency = 0.2
+		splashStroke.Parent = splash
+
+		local tweenInfo = TweenInfo.new(0.65, Enum.EasingStyle.Sine, Enum.EasingDirection.Out)
+
+		local tween = TweenService:Create(splash, tweenInfo, {
+			Size = UDim2.fromOffset(targetSize, targetSize),
+			BackgroundTransparency = 1
+		})
+
+		TweenService:Create(splashStroke, tweenInfo, {
+			Transparency = 1
+		}):Play()
+
+		tween:Play()
+		tween.Completed:Connect(function()
+			splash:Destroy()
+		end)
+	end
+
+	local activeInput = nil
+	local startInputPos = nil
+	local startButtonPos = nil
+	local isDragging = false
+	local dragConnection = nil
+	local endConnection = nil
+
+	UserInputService.InputBegan:Connect(function(input)
+		if (input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch) and not activeInput then
+			if not roundButton or not roundButton.Parent then return end
+			
+			local btnPos = roundButton.AbsolutePosition
+			local btnSize = roundButton.AbsoluteSize
+			
+			local centerPos = Vector2.new(btnPos.X + btnSize.X / 2, btnPos.Y + btnSize.Y / 2)
+			local radius = btnSize.X / 2
+			local inputPos = Vector2.new(input.Position.X, input.Position.Y)
+			
+			if (inputPos - centerPos).Magnitude > radius then
+				return
+			end
+
+			activeInput = input
+			startInputPos = input.Position
+			startButtonPos = roundButton.Position
+			isDragging = false
+
+			TweenService:Create(roundButton, TweenInfo.new(0.3, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+				Size = UDim2.fromOffset(BUTTON_SIZE + 6, BUTTON_SIZE + 6),
+				BackgroundTransparency = 0.2
+			}):Play()
+
+			dragConnection = UserInputService.InputChanged:Connect(function(changedInput)
+				if changedInput == activeInput then
+					local delta = changedInput.Position - startInputPos
+					if delta.Magnitude > 5 then
+						isDragging = true
+						roundButton.Position = UDim2.new(
+							startButtonPos.X.Scale, startButtonPos.X.Offset + delta.X,
+							startButtonPos.Y.Scale, startButtonPos.Y.Offset + delta.Y
+						)
+					end
+				end
+			end)
+
+			endConnection = UserInputService.InputEnded:Connect(function(endedInput)
+				if endedInput == activeInput then
+					TweenService:Create(roundButton, TweenInfo.new(0.3, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+						Size = UDim2.fromOffset(BUTTON_SIZE, BUTTON_SIZE),
+						BackgroundTransparency = 0.4
+					}):Play()
+
+					if not isDragging then
+						createWaterSplash(endedInput.Position)
+						Toggles.DesyncToggle:SetValue(not Toggles.DesyncToggle.Value)
+					end
+
+					if dragConnection then dragConnection:Disconnect() end
+					if endConnection then endConnection:Disconnect() end
+
+					activeInput = nil
+					isDragging = false
+				end
+			end)
+		end
+	end)
+end
+
+local function removeDesyncButton()
+	if desyncGui then
+		desyncGui:Destroy()
+		desyncGui = nil
+		roundButton = nil
+	end
+end
+
+RightGroupBox:AddToggle("ShowDesyncButtonToggle", {
+	Text = "Show Desync Button",
+	Tooltip = "Shows a floating button to toggle Desync",
+	Default = false,
+})
+
+Toggles.ShowDesyncButtonToggle:OnChanged(function()
+	if Toggles.ShowDesyncButtonToggle.Value then
+		createDesyncButton()
+	else
+		removeDesyncButton()
+	end
+end)
+
+RunService.Heartbeat:Connect(function()
+	if not root or not char then return end
+	local cf = root.CFrame
+	lastRealCF = cf
+
+	if getgenv().DesyncOn then
+		local targetPos = getgenv().fakePos or cf
+		if not ghostPart then
+			ghostPart = Instance.new("Part")
+			ghostPart.Name = "DesyncGhost"
+			ghostPart.Size = Vector3.new(4, 6, 1)
+			ghostPart.Color = Color3.fromRGB(0, 255, 150)
+			ghostPart.Transparency = 0.6
+			ghostPart.Anchored = true
+			ghostPart.CanCollide = false
+			ghostPart.Parent = workspace
+		end
+		ghostPart.CFrame = targetPos
+		root.CFrame = targetPos
+		RunService.RenderStepped:Wait()
+		root.CFrame = cf
+	else
+		if ghostPart then
+			ghostPart:Destroy()
+			ghostPart = nil
+		end
+	end
+end)
+
+RunService:BindToRenderStep("CamFix", Enum.RenderPriority.Camera.Value + 1, function()
+	if getgenv().DesyncOn and getgenv().fakePos and cam and root then
+		cam.CameraSubject = nil
+		local targetOffset = lastRealCF.Position - getgenv().fakePos.Position
+		if targetOffset.Magnitude > 0.001 then
+			cam.CFrame = cam.CFrame + targetOffset
+		end
+	end
+end)
+
+local MenuGroup = Tabs["UI Settings"]:AddLeftGroupbox("Menu", "wrench")
+
+MenuGroup:AddToggle("KeybindMenuOpen", {
+	Default = Library.KeybindFrame.Visible,
+	Text = "Open Keybind Menu",
+	Callback = function(value)
+		Library.KeybindFrame.Visible = value
+	end,
+})
+
+MenuGroup:AddDivider()
+MenuGroup:AddLabel("Menu bind"):AddKeyPicker("MenuKeybind", { Default = "RightShift", NoUI = true, Text = "Menu keybind" })
+
+MenuGroup:AddButton("Unload", function()
+	destroyKillAuraRadius()
+	setCameraPassThrough(false)
+	removeDesyncButton()
+	for id, _ in pairs(activeFloatingGuis) do
+		removeFloatingBlockButton(id)
+	end
+	Library:Unload()
+end)
+
+Library.ToggleKeybind = Options.MenuKeybind
+
+ThemeManager:SetLibrary(Library)
+SaveManager:SetLibrary(Library)
+
+SaveManager:IgnoreThemeSettings()
+SaveManager:SetIgnoreIndexes({ "MenuKeybind" })
+
+ThemeManager:SetFolder("AquaHub")
+SaveManager:SetFolder("AquaHub/Givers")
+
+SaveManager:BuildConfigSection(Tabs["UI Settings"])
+ThemeManager:ApplyToTab(Tabs["UI Settings"])
+
+SaveManager:LoadAutoloadConfig()
